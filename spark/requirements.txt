@@ -1,0 +1,6 @@
+# Bundles the full Spark 3.5 runtime; the Dockerfile points SPARK_HOME at it.
+pyspark==3.5.2
+# extract/extract.py: S3 on Floci, PostgreSQL, MongoDB.
+boto3==1.35.36
+psycopg2-binary==2.9.10
+pymongo==4.10.1

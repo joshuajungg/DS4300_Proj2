@@ -58,12 +58,14 @@ def flag_duplicates(df, keys, order_by):
 
 
 def write_table(df, table):
-    """Create clean.<table> at its own S3 location if needed, then replace its rows (safe to rerun)."""
+    """Replace clean.<table> with df, at its own S3 location.
+
+    Safe to rerun, and the table always gets df's columns, even after a job adds or drops one.
+    """
     spark = df.sparkSession
     name = f"{DATABASE}.{table}"
     location = f"{WAREHOUSE}/{table}"
-    columns = ", ".join(f"`{f.name}` {f.dataType.simpleString()}" for f in df.schema.fields)
     spark.sql(f"CREATE DATABASE IF NOT EXISTS {DATABASE} LOCATION '{WAREHOUSE}'")
-    spark.sql(f"CREATE TABLE IF NOT EXISTS {name} ({columns}) USING iceberg LOCATION '{location}'")
-    df.writeTo(name).overwrite(lit(True))
+    df.createOrReplaceTempView("to_write")
+    spark.sql(f"CREATE OR REPLACE TABLE {name} USING iceberg LOCATION '{location}' AS SELECT * FROM to_write")
     print(f"{name}: {spark.table(name).count()} rows -> {location}")

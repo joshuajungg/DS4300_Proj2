@@ -1,14 +1,16 @@
 import csv
 import io
 import json
+import os
 from datetime import date, datetime, timezone
 
 import boto3
 import psycopg2
 from pymongo import MongoClient
 
-POSTGRES = dict(host="localhost", port=5432, user="postgres", password="p2", dbname="postgres")
-MONGO_URL = "mongodb://localhost:27017"
+# docker-compose.yml sets these to the other services' names; run on a laptop, they default to localhost.
+POSTGRES = dict(host=os.environ.get("POSTGRES_HOST", "localhost"), port=5432, user="postgres", password="p2", dbname="postgres")
+MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
 
 BUCKET = "p2-lake"
 
@@ -16,7 +18,7 @@ BUCKET = "p2-lake"
 STEP2_COUNTS = {"listings": 4368, "landmarks": 196, "neighbourhoods": 26}
 s3 = boto3.client(
     "s3",
-    endpoint_url="http://localhost:4566",  
+    endpoint_url=os.environ.get("AWS_ENDPOINT_URL", "http://localhost:4566"),
     aws_access_key_id="000000000000",
     aws_secret_access_key="test",
     region_name="us-east-1",

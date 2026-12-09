@@ -1,0 +1,87 @@
+# The whole pipeline in one command:
+#
+#     docker compose up --build
+#
+# Starts the source systems (PostgreSQL, MongoDB) and loads them from p2data/, starts Floci
+# (S3, Glue, Athena), then the pipeline container runs every step in run_pipeline.sh and exits.
+# Floci keeps running afterwards with all the tables, at http://localhost:4566.
+#
+# Only the pipeline's output is shown (attach: false on the other services). To see one of them:
+# docker compose logs mongo
+#
+# Start over with empty databases and an empty lake: docker compose down -v
+
+services:
+  # Source system for listings and landmarks (CSV -> tables).
+  postgres:
+    image: postgres:16
+    attach: false
+    environment:
+      - POSTGRES_PASSWORD=p2
+    volumes:
+      - ./p2data:/import:ro
+      # Postgres runs the files here once, on its first start with an empty database.
+      - ./init/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP on purpose: while loading the init files Postgres runs a temporary server that
+      # only listens on a local socket, so this passes only once loading has finished.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # Source system for neighbourhoods (GeoJSON -> documents).
+  mongo:
+    image: mongo:7
+    attach: false
+    volumes:
+      - ./p2data:/import:ro
+      # Mongo runs the files here once, on its first start with an empty database.
+      - ./init/mongo:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Through the container's own address on purpose: while loading the init files Mongo only
+      # listens on 127.0.0.1, so this passes only once loading has finished.
+      test: ["CMD-SHELL", "mongosh \"mongodb://$$(hostname):27017/p2\" --quiet --eval 'quit(db.neighbourhoods.countDocuments() > 0 ? 0 : 1)'"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # AWS emulator: S3 for the lake, Glue for the catalog, Athena for SQL. Same setup as the class lab.
+  floci:
+    image: floci/floci:nightly-11152026
+    attach: false
+    ports:
+      - 4566:4566
+    environment:
+      - FLOCI_STORAGE_MODE=hybrid
+      - FLOCI_SERVICES_UI_ENABLED=true
+      - FLOCI_DEFAULT_ACCOUNT_ID=000000000000
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      # Floci runs Athena's query engine and its web console as extra containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+    # No healthcheck here: the image ships its own.
+
+  # Runs run_pipeline.sh once the three services above are healthy, then exits.
+  pipeline:
+    build: spark/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    volumes:
+      - ./:/project:ro
+    environment:
+      # 12 digits, so Floci reads it as account 000000000000, which the Glue catalog expects.
+      - AWS_ACCESS_KEY_ID=000000000000
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_REGION=us-east-1
+      - AWS_DEFAULT_REGION=us-east-1
+      - AWS_ENDPOINT_URL=http://floci:4566
+      # Where extract/extract.py finds the source systems on the compose network.
+      - POSTGRES_HOST=postgres
+      - MONGO_URL=mongodb://mongo:27017
+    command: ["sh", "run_pipeline.sh"]
