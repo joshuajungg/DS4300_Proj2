@@ -19,4 +19,7 @@ echo "===== Step 6: validate, and trace three records"
 spark-submit transform/validate.py
 spark-submit transform/trace.py
 
+echo "===== Step 7: serve through the Glue Data Catalog and Athena saved queries"
+python3 serve/athena_queries.py
+
 echo "===== Pipeline finished"
