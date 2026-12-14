@@ -2,8 +2,8 @@
 
     sh transform/run.sh clean_neighbourhoods.py
 
-clean.neighbourhoods                  one row per neighbourhood: name, group, shape size, neighbourhood_key
-clean.neighbourhood_boundary_points   child table: one row per corner of a neighbourhood's boundary
+clean.neighbourhoods          one row per neighbourhood: name, group, shape size, neighbourhood_key
+clean.neighbourhood_polygons  child table: one row per polygon of a neighbourhood's MultiPolygon
 
 The raw file (from extract/extract.py) is one GeoJSON feature per line:
     {"type": "Feature",
@@ -50,21 +50,18 @@ def main():
         keyed, keys=["neighbourhood_key"], order_by=[col("point_count").desc()]
     )
 
-    # Explode: one row per point, numbered so the shapes can be rebuilt in order. Ring 0 of a
-    # polygon is its outer edge and any later rings are holes. Each ring ends on its starting
-    # point, so that repeated point is part of the shape, not a duplicate.
-    points = (
+    # Explode the polygon array: one row per polygon of the MultiPolygon. The polygon's
+    # vertices are NOT exploded: they only form a shape together and in order, so each
+    # polygon keeps its rings as one ordered list. Ring 0 is the outer edge; later rings are holes.
+    polygons = (
         neighbourhoods.filter(~col("is_duplicate"))
-        .select("neighbourhood_key", "date_loaded", posexplode("coordinates").alias("polygon_index", "polygon"))
-        .select("*", posexplode("polygon").alias("ring_index", "ring"))
-        .select("*", posexplode("ring").alias("point_index", "point"))
+        .select("neighbourhood_key", "date_loaded", posexplode("coordinates").alias("polygon_index", "rings"))
         .select(
             "neighbourhood_key",
             "polygon_index",
-            "ring_index",
-            "point_index",
-            col("point")[0].alias("longitude"),
-            col("point")[1].alias("latitude"),
+            size("rings").alias("ring_count"),
+            size(flatten("rings")).alias("point_count"),
+            "rings",
             "date_loaded",
         )
     )
@@ -73,7 +70,7 @@ def main():
     print(f"exact duplicate documents removed: {exact_copies}")
     print(f"rows flagged is_duplicate: {neighbourhoods.filter(col('is_duplicate')).count()}")
     write_table(neighbourhoods.drop("coordinates"), "neighbourhoods")
-    write_table(points, "neighbourhood_boundary_points")
+    write_table(polygons, "neighbourhood_polygons")
 
     spark.stop()
 

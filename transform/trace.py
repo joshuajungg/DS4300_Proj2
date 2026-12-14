@@ -6,7 +6,7 @@ The source-system stage is shown with psql / mongosh (see the deck); this covers
 """
 
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, count
+from pyspark.sql.functions import col
 
 from common import latest_raw
 from validate import read_raw_csv
@@ -46,8 +46,8 @@ def main():
     spark.table("clean.neighbourhoods").filter(col("neighbourhood") == NEIGHBOURHOOD) \
         .select("neighbourhood", "neighbourhood_key", "geometry_type", "polygon_count", "point_count", "is_duplicate") \
         .show(truncate=False)
-    spark.table("clean.neighbourhood_boundary_points").filter(col("neighbourhood_key") == "fenway") \
-        .groupBy("neighbourhood_key").agg(count("*").alias("boundary_points")) \
+    spark.table("clean.neighbourhood_polygons").filter(col("neighbourhood_key") == "fenway") \
+        .select("neighbourhood_key", "polygon_index", "ring_count", "point_count") \
         .show(truncate=False)
 
     stage("CURATED (curated.neighbourhood_summary: the rows these records count toward)")
