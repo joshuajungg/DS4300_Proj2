@@ -6,7 +6,7 @@
 from math import cos, radians
 
 from pyspark.sql import SparkSession, Window
-from pyspark.sql.functions import abs as abs_, coalesce, col, count, expr, lead, lit, round as round_, sum as sum_, when
+from pyspark.sql.functions import abs as abs_, coalesce, col, count, expr, lead, lit, posexplode, round as round_, sum as sum_, when
 
 CURATED = "curated"
 CURATED_WAREHOUSE = f"s3://p2-lake/warehouse/{CURATED}"
@@ -22,11 +22,20 @@ def report(label, df, name_col):
     print(f"  {label}: {df.count()} rows {names}")
 
 
-def neighbourhood_area_km2(points):
-    """Area of each neighbourhood in km², from its boundary points (shoelace formula).
+def neighbourhood_area_km2(polygons):
+    """Area of each neighbourhood in km², from its polygons (shoelace formula).
 
-    Ring 0 of each polygon is the outer edge and adds area; later rings are holes and subtract it.
+    Each polygon's ordered points are unpacked here only for the calculation. Ring 0 of each
+    polygon is the outer edge and adds area; later rings are holes and subtract it.
     """
+    points = (
+        polygons.select("neighbourhood_key", "polygon_index", posexplode("rings").alias("ring_index", "ring"))
+        .select("*", posexplode("ring").alias("point_index", "point"))
+        .select(
+            "neighbourhood_key", "polygon_index", "ring_index", "point_index",
+            col("point")[0].alias("longitude"), col("point")[1].alias("latitude"),
+        )
+    )
     ring = Window.partitionBy("neighbourhood_key", "polygon_index", "ring_index").orderBy("point_index")
     x = col("longitude") * KM_PER_DEG_LON
     y = col("latitude") * KM_PER_DEG_LAT
@@ -83,7 +92,7 @@ def main():
            neighbourhoods.join(landmarks.select("neighbourhood_key"), "neighbourhood_key", "left_anti"), "neighbourhood")
 
     # Bullet 3: one curated table that answers both business questions.
-    area = neighbourhood_area_km2(spark.table("clean.neighbourhood_boundary_points"))
+    area = neighbourhood_area_km2(spark.table("clean.neighbourhood_polygons"))
 
     listing_stats = listings.groupBy("neighbourhood_key").agg(
         count("*").alias("listing_count"),
